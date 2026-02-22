@@ -1,0 +1,1719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Incident Responder</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+    <style>
+        *, *::before, *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        :root {
+            --bg-primary: #f4f6f9;
+            --bg-card: #ffffff;
+            --text-primary: #1a1a2e;
+            --text-secondary: #555770;
+            --text-muted: #8e8ea0;
+            --border-color: #e2e4ea;
+            --accent: #4f6ef7;
+            --accent-hover: #3b58d6;
+            --success: #22c55e;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --info: #3b82f6;
+            --header-bg: #111827;
+            --header-text: #f9fafb;
+            --severity-critical: #dc2626;
+            --severity-high: #ea580c;
+            --severity-medium: #ca8a04;
+            --severity-low: #16a34a;
+            --risk-high: #dc2626;
+            --risk-medium: #f59e0b;
+            --risk-low: #22c55e;
+            --radius: 8px;
+            --shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.06);
+            --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07), 0 2px 4px rgba(0, 0, 0, 0.06);
+            --transition: 0.2s ease;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
+                         Ubuntu, Cantarell, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.6;
+            min-height: 100vh;
+        }
+
+        /* ---- Header ---- */
+        .header {
+            background: var(--header-bg);
+            color: var(--header-text);
+            padding: 0 24px;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        }
+
+        .header h1 {
+            font-size: 1.2rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+        }
+
+        .connection-status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+        }
+
+        .connection-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--danger);
+            transition: background var(--transition);
+        }
+
+        .connection-dot.connected {
+            background: var(--success);
+            box-shadow: 0 0 6px rgba(34, 197, 94, 0.5);
+        }
+
+        /* ---- Layout ---- */
+        .container {
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 24px 16px 48px;
+        }
+
+        .grid-layout {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        /* ---- Cards ---- */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+            transition: box-shadow var(--transition);
+        }
+
+        .card:hover {
+            box-shadow: var(--shadow-md);
+        }
+
+        .card-header {
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--border-color);
+            font-weight: 600;
+            font-size: 0.95rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #fafbfc;
+        }
+
+        .card-body {
+            padding: 20px;
+        }
+
+        /* ---- Form ---- */
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-bottom: 5px;
+        }
+
+        .form-group input,
+        .form-group textarea,
+        .form-group select {
+            width: 100%;
+            padding: 9px 12px;
+            font-size: 0.9rem;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            background: var(--bg-card);
+            color: var(--text-primary);
+            transition: border-color var(--transition), box-shadow var(--transition);
+            font-family: inherit;
+        }
+
+        .form-group input:focus,
+        .form-group textarea:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(79, 110, 247, 0.12);
+        }
+
+        .form-group textarea {
+            resize: vertical;
+            min-height: 80px;
+        }
+
+        /* ---- Buttons ---- */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 9px 20px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background var(--transition), transform 0.1s ease;
+            font-family: inherit;
+        }
+
+        .btn:active {
+            transform: scale(0.98);
+        }
+
+        .btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            color: #fff;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: var(--accent-hover);
+        }
+
+        .btn-success {
+            background: var(--success);
+            color: #fff;
+        }
+
+        .btn-success:hover:not(:disabled) {
+            background: #1aab53;
+        }
+
+        .btn-danger {
+            background: var(--danger);
+            color: #fff;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background: #dc2626;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        /* ---- Badges ---- */
+        .badge {
+            display: inline-block;
+            padding: 2px 10px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            border-radius: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+        }
+
+        .badge-critical {
+            background: rgba(220, 38, 38, 0.1);
+            color: var(--severity-critical);
+        }
+
+        .badge-high {
+            background: rgba(234, 88, 12, 0.1);
+            color: var(--severity-high);
+        }
+
+        .badge-medium {
+            background: rgba(202, 138, 4, 0.1);
+            color: var(--severity-medium);
+        }
+
+        .badge-low {
+            background: rgba(22, 163, 74, 0.1);
+            color: var(--severity-low);
+        }
+
+        .badge-info {
+            background: rgba(59, 130, 246, 0.1);
+            color: var(--info);
+        }
+
+        /* ---- Timeline ---- */
+        .timeline {
+            max-height: 340px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+
+        .timeline-item {
+            display: flex;
+            gap: 12px;
+            padding: 10px 0;
+            border-bottom: 1px solid #f0f1f4;
+            animation: fadeSlideIn 0.3s ease;
+        }
+
+        .timeline-item:last-child {
+            border-bottom: none;
+        }
+
+        .timeline-time {
+            flex-shrink: 0;
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            min-width: 68px;
+            padding-top: 1px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .timeline-content {
+            font-size: 0.88rem;
+            color: var(--text-secondary);
+        }
+
+        .timeline-content strong {
+            color: var(--text-primary);
+        }
+
+        .timeline-empty {
+            text-align: center;
+            padding: 32px 16px;
+            color: var(--text-muted);
+            font-size: 0.88rem;
+        }
+
+        /* ---- Analysis Card ---- */
+        .analysis-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+
+        .analysis-field label {
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--text-muted);
+            display: block;
+            margin-bottom: 4px;
+        }
+
+        .analysis-field .value {
+            font-size: 0.92rem;
+            color: var(--text-primary);
+        }
+
+        .analysis-full {
+            grid-column: 1 / -1;
+        }
+
+        .confidence-bar {
+            height: 6px;
+            background: #e5e7eb;
+            border-radius: 3px;
+            overflow: hidden;
+            margin-top: 6px;
+        }
+
+        .confidence-bar-fill {
+            height: 100%;
+            border-radius: 3px;
+            background: var(--accent);
+            transition: width 0.6s ease;
+        }
+
+        /* ---- Remediation Table ---- */
+        .remediation-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.88rem;
+        }
+
+        .remediation-table th {
+            text-align: left;
+            padding: 10px 12px;
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--text-muted);
+            border-bottom: 2px solid var(--border-color);
+            font-weight: 600;
+        }
+
+        .remediation-table td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #f0f1f4;
+            vertical-align: top;
+        }
+
+        .risk-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.82rem;
+            font-weight: 500;
+        }
+
+        .risk-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .risk-dot.high { background: var(--risk-high); }
+        .risk-dot.medium { background: var(--risk-medium); }
+        .risk-dot.low { background: var(--risk-low); }
+
+        /* ---- Approval Panel ---- */
+        .approval-panel {
+            border: 2px solid var(--warning);
+            border-radius: var(--radius);
+            background: rgba(245, 158, 11, 0.04);
+        }
+
+        .approval-panel .card-header {
+            background: rgba(245, 158, 11, 0.08);
+            color: #92400e;
+        }
+
+        /* ---- Remediation Progress ---- */
+        .step-progress {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .step-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 12px;
+            border-radius: 6px;
+            background: #fafbfc;
+            border: 1px solid var(--border-color);
+            animation: fadeSlideIn 0.3s ease;
+        }
+
+        .step-icon {
+            flex-shrink: 0;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: #fff;
+        }
+
+        .step-icon.pending {
+            background: #d1d5db;
+        }
+
+        .step-icon.in_progress {
+            background: var(--accent);
+            animation: pulse 1.5s infinite;
+        }
+
+        .step-icon.completed {
+            background: var(--success);
+        }
+
+        .step-icon.failed {
+            background: var(--danger);
+        }
+
+        .step-details {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .step-details .step-name {
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        .step-details .step-status-text {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        .step-details .step-output {
+            margin-top: 6px;
+            padding: 8px 10px;
+            background: #f0f1f4;
+            border-radius: 4px;
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        /* ---- Final Resolution ---- */
+        .resolution-card {
+            border: 2px solid var(--success);
+        }
+
+        .resolution-card .card-header {
+            background: rgba(34, 197, 94, 0.08);
+            color: #166534;
+        }
+
+        .resolution-summary dt {
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--text-muted);
+            margin-top: 12px;
+        }
+
+        .resolution-summary dt:first-child {
+            margin-top: 0;
+        }
+
+        .resolution-summary dd {
+            font-size: 0.92rem;
+            margin-top: 2px;
+        }
+
+        /* ---- Section visibility ---- */
+        .section-hidden {
+            display: none;
+        }
+
+        /* ---- Spinner ---- */
+        .spinner {
+            display: inline-block;
+            width: 18px;
+            height: 18px;
+            border: 2px solid #e5e7eb;
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+
+        /* ---- Notification Messages ---- */
+        .msg-banner {
+            padding: 12px 16px;
+            border-radius: 6px;
+            font-size: 0.88rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            animation: fadeSlideIn 0.3s ease;
+        }
+
+        .msg-banner.info {
+            background: rgba(59, 130, 246, 0.08);
+            color: #1d4ed8;
+            border: 1px solid rgba(59, 130, 246, 0.2);
+        }
+
+        .msg-banner.warning {
+            background: rgba(245, 158, 11, 0.08);
+            color: #92400e;
+            border: 1px solid rgba(245, 158, 11, 0.2);
+        }
+
+        .msg-banner.error {
+            background: rgba(239, 68, 68, 0.08);
+            color: #991b1b;
+            border: 1px solid rgba(239, 68, 68, 0.2);
+        }
+
+        .msg-banner.success {
+            background: rgba(34, 197, 94, 0.08);
+            color: #166534;
+            border: 1px solid rgba(34, 197, 94, 0.2);
+        }
+
+        /* ---- Animations ---- */
+        @keyframes fadeSlideIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50%      { opacity: 0.6; }
+        }
+
+        /* ---- Scrollbar ---- */
+        .timeline::-webkit-scrollbar {
+            width: 5px;
+        }
+
+        .timeline::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .timeline::-webkit-scrollbar-thumb {
+            background: #d1d5db;
+            border-radius: 3px;
+        }
+
+        /* ---- Responsive ---- */
+        @media (max-width: 768px) {
+            .grid-layout {
+                grid-template-columns: 1fr;
+            }
+
+            .analysis-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .header h1 {
+                font-size: 1rem;
+            }
+
+            .container {
+                padding: 16px 10px 40px;
+            }
+
+            .remediation-table {
+                font-size: 0.82rem;
+            }
+
+            .remediation-table th,
+            .remediation-table td {
+                padding: 8px;
+            }
+        }
+
+        /* ---- Incident List ---- */
+        .incident-list {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .incident-list-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 14px;
+            border-bottom: 1px solid #f0f1f4;
+            cursor: pointer;
+            transition: background var(--transition);
+        }
+
+        .incident-list-item:hover {
+            background: #f8f9fb;
+        }
+
+        .incident-list-item.active {
+            background: #eef2ff;
+            border-left: 3px solid var(--primary);
+        }
+
+        .incident-list-item:last-child {
+            border-bottom: none;
+        }
+
+        .incident-list-item .il-title {
+            font-weight: 600;
+            font-size: 0.9rem;
+            margin-bottom: 2px;
+        }
+
+        .incident-list-item .il-meta {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+        }
+
+        .incident-list-item .il-status {
+            flex-shrink: 0;
+        }
+
+        .badge-running {
+            background: rgba(79, 110, 247, 0.1);
+            color: var(--accent);
+        }
+
+        .badge-completed {
+            background: rgba(34, 197, 94, 0.1);
+            color: var(--success);
+        }
+
+        .badge-failed {
+            background: rgba(239, 68, 68, 0.1);
+            color: var(--danger);
+        }
+
+        .badge-pending {
+            background: rgba(245, 158, 11, 0.1);
+            color: var(--warning);
+        }
+
+        .incident-list-empty {
+            text-align: center;
+            padding: 24px 16px;
+            color: var(--text-muted);
+            font-size: 0.88rem;
+        }
+
+        .btn-sm {
+            padding: 5px 12px;
+            font-size: 0.8rem;
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+        }
+
+        .btn-outline:hover {
+            background: #f4f6f9;
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+    </style>
+</head>
+<body>
+    <!-- ===== Header ===== -->
+    <header class="header">
+        <h1>AI Incident Responder</h1>
+        <div class="connection-status">
+            <div class="connection-dot" id="connectionDot"></div>
+            <span id="connectionLabel">Disconnected</span>
+        </div>
+    </header>
+
+    <!-- ===== Main Content ===== -->
+    <div class="container">
+        <div class="grid-layout">
+
+            <!-- ---- Incident Report Form ---- -->
+            <div class="card" id="incidentFormCard">
+                <div class="card-header">Report Incident</div>
+                <div class="card-body">
+                    <form id="incidentForm" autocomplete="off">
+                        <div class="form-group">
+                            <label for="incTitle">Title</label>
+                            <input type="text" id="incTitle" placeholder="Brief summary of the incident" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="incDescription">Description</label>
+                            <textarea id="incDescription" rows="3" placeholder="Detailed description of what is happening..." required></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="incSeverity">Severity</label>
+                            <select id="incSeverity">
+                                <option value="critical">Critical</option>
+                                <option value="high">High</option>
+                                <option value="medium" selected>Medium</option>
+                                <option value="low">Low</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="incService">Affected Service</label>
+                            <input type="text" id="incService" placeholder="e.g. payment-api, auth-service">
+                        </div>
+                        <button type="submit" class="btn btn-primary" id="submitBtn">Submit Incident</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- ---- Incident List ---- -->
+            <div class="card" id="incidentListCard">
+                <div class="card-header" style="justify-content: space-between;">
+                    <span>Recent Incidents</span>
+                    <button class="btn btn-sm btn-outline" onclick="loadIncidentList()">Refresh</button>
+                </div>
+                <div class="card-body" style="padding: 0;">
+                    <div class="incident-list" id="incidentList">
+                        <div class="incident-list-empty" id="incidentListEmpty">Loading...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ---- Event Timeline ---- -->
+            <div class="card">
+                <div class="card-header">Live Event Timeline</div>
+                <div class="card-body">
+                    <div class="timeline" id="timeline">
+                        <div class="timeline-empty" id="timelineEmpty">No events yet. Submit an incident to begin.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ---- Analysis Results ---- -->
+            <div class="card full-width section-hidden" id="analysisSection">
+                <div class="card-header">
+                    <span class="spinner section-hidden" id="analysisSpinner"></span>
+                    <span id="analysisHeaderText">Analysis Results</span>
+                </div>
+                <div class="card-body">
+                    <div class="analysis-grid" id="analysisContent">
+                    </div>
+                </div>
+            </div>
+
+            <!-- ---- Remediation Plan ---- -->
+            <div class="card full-width section-hidden" id="remediationPlanSection">
+                <div class="card-header">Proposed Remediation Plan</div>
+                <div class="card-body" style="padding: 0;">
+                    <table class="remediation-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Action</th>
+                                <th>Description</th>
+                                <th>Risk</th>
+                                <th>Estimated Duration</th>
+                            </tr>
+                        </thead>
+                        <tbody id="remediationPlanBody">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ---- Approval Panel ---- -->
+            <div class="card full-width approval-panel section-hidden" id="approvalSection">
+                <div class="card-header">Operator Approval Required</div>
+                <div class="card-body">
+                    <p style="margin-bottom: 14px; font-size: 0.9rem; color: var(--text-secondary);">
+                        Review the proposed remediation plan above and approve or reject the automated execution.
+                    </p>
+                    <div class="form-group">
+                        <label for="approvalNotes">Operator Notes (optional)</label>
+                        <textarea id="approvalNotes" rows="2" placeholder="Add any notes or conditions for the remediation..."></textarea>
+                    </div>
+                    <div class="btn-group">
+                        <button class="btn btn-success" id="approveBtn" onclick="submitDecision('approve')">Approve</button>
+                        <button class="btn btn-danger" id="rejectBtn" onclick="submitDecision('reject')">Reject</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ---- Notification Banners ---- -->
+            <div class="full-width section-hidden" id="approvalExpiredBanner">
+                <div class="msg-banner warning">Approval window has expired. The remediation plan was not executed.</div>
+            </div>
+            <div class="full-width section-hidden" id="rejectionBanner">
+                <div class="msg-banner error">Remediation plan was rejected by the operator.</div>
+            </div>
+
+            <!-- ---- Remediation Progress ---- -->
+            <div class="card full-width section-hidden" id="remediationProgressSection">
+                <div class="card-header">
+                    <span class="spinner" id="remediationSpinner"></span>
+                    Remediation In Progress
+                </div>
+                <div class="card-body">
+                    <div class="step-progress" id="stepProgress">
+                    </div>
+                </div>
+            </div>
+
+            <!-- ---- Final Resolution ---- -->
+            <div class="card full-width resolution-card section-hidden" id="resolutionSection">
+                <div class="card-header">Incident Resolved</div>
+                <div class="card-body">
+                    <dl class="resolution-summary" id="resolutionContent">
+                    </dl>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        'use strict';
+
+        // ====================================================================
+        // Configuration
+        // ====================================================================
+        const API_BASE = window.location.origin + '/api';
+        const SESSION_KEY = 'incident_responder_session';
+
+        let connection = null;
+        let instanceId = null;
+        let userId = null;
+
+        // ====================================================================
+        // Utility Helpers
+        // ====================================================================
+
+        function generateUserId() {
+            return 'user_' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
+        }
+
+        function formatTime(date) {
+            if (!date) date = new Date();
+            return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+
+        function show(el) {
+            if (typeof el === 'string') el = document.getElementById(el);
+            if (el) el.classList.remove('section-hidden');
+        }
+
+        function hide(el) {
+            if (typeof el === 'string') el = document.getElementById(el);
+            if (el) el.classList.add('section-hidden');
+        }
+
+        function severityBadge(severity) {
+            const s = (severity || 'medium').toLowerCase();
+            return '<span class="badge badge-' + s + '">' + s + '</span>';
+        }
+
+        function riskIndicator(risk) {
+            const r = (risk || 'medium').toLowerCase();
+            return '<span class="risk-indicator"><span class="risk-dot ' + r + '"></span>' + r.charAt(0).toUpperCase() + r.slice(1) + '</span>';
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            var div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // ====================================================================
+        // Timeline
+        // ====================================================================
+
+        function addTimelineEvent(message, type) {
+            var timeline = document.getElementById('timeline');
+            var empty = document.getElementById('timelineEmpty');
+            if (empty) empty.remove();
+
+            var item = document.createElement('div');
+            item.className = 'timeline-item';
+            item.innerHTML =
+                '<span class="timeline-time">' + formatTime(new Date()) + '</span>' +
+                '<span class="timeline-content">' + message + '</span>';
+            timeline.prepend(item);
+        }
+
+        // ====================================================================
+        // Session Persistence
+        // ====================================================================
+
+        function saveSession() {
+            if (instanceId) {
+                sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+                    instanceId: instanceId,
+                    userId: userId
+                }));
+            }
+        }
+
+        function loadSession() {
+            try {
+                var raw = sessionStorage.getItem(SESSION_KEY);
+                if (raw) return JSON.parse(raw);
+            } catch (e) { /* ignore */ }
+            return null;
+        }
+
+        function clearSession() {
+            sessionStorage.removeItem(SESSION_KEY);
+        }
+
+        // ====================================================================
+        // Rendering Helpers (shared by SignalR handlers & restoreSession)
+        // ====================================================================
+
+        function renderAnalysis(analysis) {
+            if (!analysis) return;
+            show('analysisSection');
+            hide('analysisSpinner');
+            document.getElementById('analysisHeaderText').textContent = 'Analysis Results';
+
+            var diagnosis = analysis.diagnosis || analysis.summary || 'N/A';
+            var rootCause = analysis.root_cause || 'N/A';
+            var sevAssess = analysis.severity_assessment || analysis.severity || 'N/A';
+            var confidence = analysis.confidence_level || analysis.confidence || 0;
+            var logsAnalyzed = analysis.logs_analyzed || analysis.logs_count || 'N/A';
+            var metricsChecked = analysis.metrics_checked || analysis.metrics_count || 'N/A';
+
+            var confPct = typeof confidence === 'number'
+                ? (confidence <= 1 ? Math.round(confidence * 100) : Math.round(confidence))
+                : parseInt(confidence, 10) || 0;
+
+            document.getElementById('analysisContent').innerHTML =
+                '<div class="analysis-field analysis-full">' +
+                    '<label>Diagnosis</label>' +
+                    '<div class="value">' + escapeHtml(diagnosis) + '</div>' +
+                '</div>' +
+                '<div class="analysis-field analysis-full">' +
+                    '<label>Root Cause</label>' +
+                    '<div class="value">' + escapeHtml(rootCause) + '</div>' +
+                '</div>' +
+                '<div class="analysis-field">' +
+                    '<label>Severity Assessment</label>' +
+                    '<div class="value">' + severityBadge(sevAssess) + '</div>' +
+                '</div>' +
+                '<div class="analysis-field">' +
+                    '<label>Confidence Level</label>' +
+                    '<div class="value">' + confPct + '%</div>' +
+                    '<div class="confidence-bar"><div class="confidence-bar-fill" style="width:' + confPct + '%"></div></div>' +
+                '</div>' +
+                '<div class="analysis-field">' +
+                    '<label>Logs Analyzed</label>' +
+                    '<div class="value">' + escapeHtml(Array.isArray(logsAnalyzed) ? logsAnalyzed.join(', ') : String(logsAnalyzed)) + '</div>' +
+                '</div>' +
+                '<div class="analysis-field">' +
+                    '<label>Metrics Checked</label>' +
+                    '<div class="value">' + escapeHtml(Array.isArray(metricsChecked) ? metricsChecked.join(', ') : String(metricsChecked)) + '</div>' +
+                '</div>';
+        }
+
+        function renderRemediationPlan(steps) {
+            if (!steps || steps.length === 0) return;
+            show('remediationPlanSection');
+            var tbody = document.getElementById('remediationPlanBody');
+            tbody.innerHTML = '';
+            steps.forEach(function (step, idx) {
+                var tr = document.createElement('tr');
+                tr.innerHTML =
+                    '<td>' + (idx + 1) + '</td>' +
+                    '<td><strong>' + escapeHtml(step.action || step.name || step.title || 'Step ' + (idx + 1)) + '</strong></td>' +
+                    '<td>' + escapeHtml(step.description || step.details || step.estimated_impact || '') + '</td>' +
+                    '<td>' + riskIndicator(step.risk || step.risk_level || 'medium') + '</td>' +
+                    '<td>' + escapeHtml(step.estimated_duration || step.duration || 'N/A') + '</td>';
+                tbody.appendChild(tr);
+            });
+        }
+
+        function renderCompletedSteps(completedSteps, totalSteps) {
+            if (!completedSteps || completedSteps.length === 0) return;
+            show('remediationProgressSection');
+            var container = document.getElementById('stepProgress');
+            container.innerHTML = '';
+            completedSteps.forEach(function (step) {
+                var stepNum = step.step_number || 0;
+                var stepName = step.action || step.name || 'Step ' + stepNum;
+                var status = step.status || 'completed';
+                var output = step.output || step.details || '';
+
+                var iconContent = status === 'completed' ? '&#10003;' : (status === 'failed' ? '&#10007;' : stepNum);
+                var statusLabel = status === 'completed' ? 'Completed' : (status === 'failed' ? 'Failed' : status);
+
+                var item = document.createElement('div');
+                item.className = 'step-item';
+                item.id = 'step-item-' + stepNum;
+                item.innerHTML =
+                    '<div class="step-icon ' + escapeHtml(status) + '">' + iconContent + '</div>' +
+                    '<div class="step-details">' +
+                        '<div class="step-name">' + escapeHtml(stepName) + '</div>' +
+                        '<div class="step-status-text">' + escapeHtml(statusLabel) + '</div>' +
+                        (output ? '<div class="step-output">' + escapeHtml(typeof output === 'string' ? output : JSON.stringify(output, null, 2)) + '</div>' : '') +
+                    '</div>';
+                container.appendChild(item);
+            });
+        }
+
+        // ====================================================================
+        // Session Restore
+        // ====================================================================
+
+        async function restoreSession(session) {
+            instanceId = session.instanceId;
+            userId = session.userId || userId;
+
+            try {
+                var resp = await fetch(API_BASE + '/incident/' + instanceId + '/status');
+                if (!resp.ok) {
+                    addTimelineEvent('Could not retrieve incident status (HTTP ' + resp.status + ')');
+                    clearSession();
+                    return;
+                }
+                var data = await resp.json();
+                var status = data.runtime_status;
+                var custom = data.custom_status || {};
+                var input = data.input || {};
+                var output = data.output || {};
+                var stage = (typeof custom === 'object') ? (custom.stage || null) : null;
+                var analysis = (typeof custom === 'object') ? (custom.analysis || null) : null;
+                var remSteps = (typeof custom === 'object') ? (custom.remediation_steps || []) : [];
+                var completedSteps = (typeof custom === 'object') ? (custom.completed_steps || []) : [];
+
+                // Show incident info in timeline
+                var title = (input && input.title) || (custom && custom.title) || instanceId;
+                var severity = (input && input.severity) || (custom && custom.severity) || 'unknown';
+                addTimelineEvent('<strong>Session restored</strong> — ' + escapeHtml(title) +
+                    ' ' + severityBadge(severity) +
+                    ' — Status: <strong>' + escapeHtml(status) + '</strong>' +
+                    (stage ? ' (' + escapeHtml(stage.replace(/_/g, ' ')) + ')' : ''));
+
+                // ---- STAGE: analyzing ----
+                if (status === 'Running' && stage === 'analyzing') {
+                    disableForm();
+                    show('analysisSection');
+                    show('analysisSpinner');
+                    document.getElementById('analysisHeaderText').textContent = 'Analyzing Incident...';
+                    document.getElementById('analysisContent').innerHTML =
+                        '<div style="text-align:center; padding:20px; grid-column:1/-1; color:var(--text-muted);">' +
+                        '<div class="spinner" style="margin:0 auto 10px;"></div>' +
+                        '<div>AI agents are analyzing the incident...</div></div>';
+                }
+
+                // ---- STAGE: awaiting_approval ----
+                else if (status === 'Running' && stage === 'awaiting_approval') {
+                    disableForm();
+
+                    // Render analysis results
+                    renderAnalysis(analysis);
+
+                    // Render remediation plan table
+                    renderRemediationPlan(remSteps);
+
+                    // Show approval panel
+                    show('approvalSection');
+                    document.getElementById('approveBtn').disabled = false;
+                    document.getElementById('rejectBtn').disabled = false;
+                    document.getElementById('approvalNotes').value = '';
+
+                    addTimelineEvent('<strong>Approval required</strong> — ' + remSteps.length + ' remediation step(s) awaiting operator review');
+                }
+
+                // ---- STAGE: remediating ----
+                else if (status === 'Running' && stage === 'remediating') {
+                    disableForm();
+
+                    // Render analysis
+                    renderAnalysis(analysis);
+
+                    // Render remediation plan
+                    renderRemediationPlan(remSteps);
+
+                    // Render completed steps
+                    renderCompletedSteps(completedSteps, remSteps.length);
+                    show('remediationSpinner');
+
+                    addTimelineEvent('<strong>Remediation in progress</strong> — ' +
+                        completedSteps.length + ' of ' + remSteps.length + ' steps completed');
+                }
+
+                // ---- STAGE: resolved / Completed ----
+                else if (status === 'Completed' || (status === 'Running' && stage === 'resolved')) {
+                    // Render analysis
+                    renderAnalysis(analysis || (output && output.analysis));
+
+                    // Render remediation plan
+                    var finalSteps = remSteps.length ? remSteps : ((output && output.analysis) ? output.analysis.remediation_steps || [] : []);
+                    renderRemediationPlan(finalSteps);
+
+                    // Render completed steps
+                    var finalCompleted = completedSteps.length ? completedSteps : (output ? output.completed_steps || [] : []);
+                    if (finalCompleted.length > 0) {
+                        renderCompletedSteps(finalCompleted, finalSteps.length);
+                        hide('remediationSpinner');
+                    }
+
+                    // Show resolution
+                    show('resolutionSection');
+                    var resCont = document.getElementById('resolutionContent');
+                    var resolvedStatus = (output && output.status) || 'Resolved';
+                    resCont.innerHTML =
+                        '<dt>Status</dt>' +
+                        '<dd><span class="badge badge-low" style="font-size:0.82rem;">' + escapeHtml(resolvedStatus) + '</span></dd>' +
+                        '<dt>Steps Executed</dt>' +
+                        '<dd>' + finalCompleted.length + ' of ' + finalSteps.length + '</dd>' +
+                        (data.last_updated_time ? '<dt>Resolved At</dt><dd>' + new Date(data.last_updated_time).toLocaleString() + '</dd>' : '');
+
+                    enableForm();
+                    document.getElementById('submitBtn').textContent = 'Submit Incident';
+                    clearSession();
+                    instanceId = null;
+                }
+
+                // ---- STAGE: rejected ----
+                else if (stage === 'rejected') {
+                    renderAnalysis(analysis);
+                    renderRemediationPlan(remSteps);
+                    show('rejectionBanner');
+                    var rejectMsg = custom.message || 'Remediation plan was rejected by the operator.';
+                    document.querySelector('#rejectionBanner .msg-banner').textContent = rejectMsg;
+                    addTimelineEvent('<strong>Remediation rejected</strong>');
+
+                    enableForm();
+                    document.getElementById('submitBtn').textContent = 'Submit Incident';
+                    clearSession();
+                    instanceId = null;
+                }
+
+                // ---- STAGE: expired ----
+                else if (stage === 'expired') {
+                    renderAnalysis(analysis);
+                    renderRemediationPlan(remSteps);
+                    show('approvalExpiredBanner');
+                    addTimelineEvent('<strong>Approval expired</strong>');
+
+                    enableForm();
+                    document.getElementById('submitBtn').textContent = 'Submit Incident';
+                    clearSession();
+                    instanceId = null;
+                }
+
+                // ---- Failed ----
+                else if (status === 'Failed') {
+                    addTimelineEvent('<strong style="color:var(--danger)">Incident failed</strong>');
+                    enableForm();
+                    document.getElementById('submitBtn').textContent = 'Submit Incident';
+                    clearSession();
+                    instanceId = null;
+                }
+
+                // ---- Other running stages ----
+                else if (status === 'Running') {
+                    disableForm();
+                    addTimelineEvent('Incident is in progress (stage: ' + escapeHtml(stage || 'unknown') + ')');
+                }
+            } catch (err) {
+                addTimelineEvent('Error restoring session: ' + escapeHtml(err.message));
+            }
+        }
+
+        // ====================================================================
+        // Form Handling
+        // ====================================================================
+
+        function disableForm() {
+            document.getElementById('submitBtn').disabled = true;
+            document.getElementById('incTitle').disabled = true;
+            document.getElementById('incDescription').disabled = true;
+            document.getElementById('incSeverity').disabled = true;
+            document.getElementById('incService').disabled = true;
+        }
+
+        function enableForm() {
+            document.getElementById('submitBtn').disabled = false;
+            document.getElementById('incTitle').disabled = false;
+            document.getElementById('incDescription').disabled = false;
+            document.getElementById('incSeverity').disabled = false;
+            document.getElementById('incService').disabled = false;
+        }
+
+        document.getElementById('incidentForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+
+            var title = document.getElementById('incTitle').value.trim();
+            var description = document.getElementById('incDescription').value.trim();
+            var severity = document.getElementById('incSeverity').value;
+            var service = document.getElementById('incService').value.trim();
+
+            if (!title || !description) return;
+
+            var submitBtn = document.getElementById('submitBtn');
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Submitting...';
+
+            try {
+                var resp = await fetch(API_BASE + '/incident/report', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-user-id': userId
+                    },
+                    body: JSON.stringify({
+                        user_id: userId,
+                        title: title,
+                        description: description,
+                        severity: severity,
+                        affected_service: service
+                    })
+                });
+
+                var data = await resp.json();
+
+                if (!resp.ok) {
+                    addTimelineEvent('<strong>Error:</strong> ' + escapeHtml(data.error || 'Failed to submit incident'));
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Submit Incident';
+                    return;
+                }
+
+                instanceId = data.instance_id;
+                saveSession();
+                disableForm();
+
+                addTimelineEvent('<strong>Incident submitted</strong> - ' + escapeHtml(title) + ' ' + severityBadge(severity));
+                submitBtn.textContent = 'Submitted';
+
+                // Refresh the incident list
+                loadIncidentList();
+
+            } catch (err) {
+                addTimelineEvent('<strong>Network error:</strong> ' + escapeHtml(err.message));
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Submit Incident';
+            }
+        });
+
+        // ====================================================================
+        // Approval Decision
+        // ====================================================================
+
+        window.submitDecision = async function (decision) {
+            if (!instanceId) return;
+
+            var approveBtn = document.getElementById('approveBtn');
+            var rejectBtn = document.getElementById('rejectBtn');
+            approveBtn.disabled = true;
+            rejectBtn.disabled = true;
+
+            var notes = document.getElementById('approvalNotes').value.trim();
+
+            try {
+                var resp = await fetch(API_BASE + '/incident/' + instanceId + '/decide', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-user-id': userId
+                    },
+                    body: JSON.stringify({
+                        decision: decision,
+                        notes: notes
+                    })
+                });
+
+                var data = await resp.json();
+
+                if (!resp.ok) {
+                    addTimelineEvent('<strong>Decision error:</strong> ' + escapeHtml(data.error || 'Failed to submit decision'));
+                    approveBtn.disabled = false;
+                    rejectBtn.disabled = false;
+                    return;
+                }
+
+                addTimelineEvent('Decision submitted: <strong>' + escapeHtml(decision) + '</strong>' +
+                    (notes ? ' - ' + escapeHtml(notes) : ''));
+                hide('approvalSection');
+
+            } catch (err) {
+                addTimelineEvent('<strong>Network error:</strong> ' + escapeHtml(err.message));
+                approveBtn.disabled = false;
+                rejectBtn.disabled = false;
+            }
+        };
+
+        // ====================================================================
+        // Incident List
+        // ====================================================================
+
+        window.loadIncidentList = async function () {
+            var listEl = document.getElementById('incidentList');
+            listEl.innerHTML = '<div class="incident-list-empty">Loading...</div>';
+
+            try {
+                var resp = await fetch(API_BASE + '/incidents');
+                if (!resp.ok) {
+                    listEl.innerHTML = '<div class="incident-list-empty">Failed to load incidents</div>';
+                    return;
+                }
+                var incidents = await resp.json();
+
+                if (!incidents || incidents.length === 0) {
+                    listEl.innerHTML = '<div class="incident-list-empty">No incidents yet. Submit one to get started.</div>';
+                    return;
+                }
+
+                listEl.innerHTML = '';
+                incidents.forEach(function (inc) {
+                    var title = 'Untitled';
+                    var severity = '';
+                    // Try input first (available in detail view), then custom_status (available in list)
+                    if (inc.input && typeof inc.input === 'object') {
+                        title = inc.input.title || title;
+                        severity = inc.input.severity || '';
+                    }
+                    if (inc.custom_status && typeof inc.custom_status === 'object') {
+                        title = inc.custom_status.title || title;
+                        severity = inc.custom_status.severity || severity;
+                    }
+
+                    var statusName = (inc.runtime_status || 'Unknown').toLowerCase();
+                    var badgeClass = 'badge-info';
+                    if (statusName === 'running') badgeClass = 'badge-running';
+                    else if (statusName === 'completed') badgeClass = 'badge-completed';
+                    else if (statusName === 'failed') badgeClass = 'badge-failed';
+                    else if (statusName === 'pending') badgeClass = 'badge-pending';
+
+                    var stage = '';
+                    if (inc.custom_status && typeof inc.custom_status === 'object') {
+                        stage = inc.custom_status.stage || '';
+                    }
+                    var stageLabel = stage ? ' · ' + stage.replace(/_/g, ' ') : '';
+
+                    var created = inc.created_time ? new Date(inc.created_time).toLocaleString() : '';
+
+                    var item = document.createElement('div');
+                    item.className = 'incident-list-item';
+                    item.setAttribute('data-instance-id', inc.instance_id);
+                    item.innerHTML =
+                        '<div>' +
+                            '<div class="il-title">' + escapeHtml(title) +
+                            (severity ? ' ' + severityBadge(severity) : '') + '</div>' +
+                            '<div class="il-meta">' + escapeHtml(created) + escapeHtml(stageLabel) + '</div>' +
+                        '</div>' +
+                        '<div class="il-status">' +
+                            '<span class="badge ' + badgeClass + '">' + escapeHtml(inc.runtime_status || 'Unknown') + '</span>' +
+                        '</div>';
+                    item.onclick = function () {
+                        selectIncident(inc);
+                    };
+                    listEl.appendChild(item);
+                });
+            } catch (err) {
+                listEl.innerHTML = '<div class="incident-list-empty">Error: ' + escapeHtml(err.message) + '</div>';
+            }
+        };
+
+        function selectIncident(inc) {
+            // Reset UI
+            hide('analysisSection');
+            hide('remediationPlanSection');
+            hide('approvalSection');
+            hide('approvalExpiredBanner');
+            hide('rejectionBanner');
+            hide('remediationProgressSection');
+            hide('resolutionSection');
+
+            // Highlight selected item in the list
+            document.querySelectorAll('.incident-list-item').forEach(function (el) {
+                el.classList.remove('active');
+            });
+            var activeItem = document.querySelector('.incident-list-item[data-instance-id="' + inc.instance_id + '"]');
+            if (activeItem) activeItem.classList.add('active');
+
+            var title = (inc.input && inc.input.title) ? inc.input.title : inc.instance_id;
+            userId = (inc.input && inc.input.user_id) ? inc.input.user_id : userId;
+
+            instanceId = inc.instance_id;
+            saveSession();
+
+            // Clear timeline and show selected
+            var timeline = document.getElementById('timeline');
+            timeline.innerHTML = '';
+
+            restoreSession({ instanceId: inc.instance_id, userId: userId });
+        }
+
+        // ====================================================================
+        // SignalR Event Handlers
+        // ====================================================================
+
+        function registerSignalRHandlers(conn) {
+            // 1. incident_received
+            conn.on('incident_received', function (data) {
+                addTimelineEvent('<strong>Incident confirmed</strong> - ID: <code>' + escapeHtml(data.instance_id || instanceId) + '</code>');
+            });
+
+            // 2. analysis_started
+            conn.on('analysis_started', function (data) {
+                show('analysisSection');
+                show('analysisSpinner');
+                document.getElementById('analysisHeaderText').textContent = 'Analyzing Incident...';
+                document.getElementById('analysisContent').innerHTML =
+                    '<div style="text-align:center; padding:20px; grid-column:1/-1; color:var(--text-muted);">' +
+                    '<div class="spinner" style="margin:0 auto 10px;"></div>' +
+                    '<div>AI agents are analyzing logs, metrics, and system state...</div></div>';
+                addTimelineEvent('<strong>Analysis started</strong> - AI agents are investigating the incident');
+            });
+
+            // 3. analysis_complete
+            conn.on('analysis_complete', function (data) {
+                var analysis = data.analysis || data;
+                renderAnalysis(analysis);
+
+                var confidence = analysis.confidence_level || analysis.confidence || 0;
+                var confPct = typeof confidence === 'number'
+                    ? (confidence <= 1 ? Math.round(confidence * 100) : Math.round(confidence))
+                    : parseInt(confidence, 10) || 0;
+                addTimelineEvent('<strong>Analysis complete</strong> - Root cause identified with ' + confPct + '% confidence');
+            });
+
+            // 4. approval_required
+            conn.on('approval_required', function (data) {
+                var steps = data.steps || data.remediation_steps || data.plan || [];
+
+                renderRemediationPlan(steps);
+
+                // Show approval panel
+                show('approvalSection');
+                document.getElementById('approveBtn').disabled = false;
+                document.getElementById('rejectBtn').disabled = false;
+                document.getElementById('approvalNotes').value = '';
+
+                addTimelineEvent('<strong>Approval required</strong> - ' + steps.length + ' remediation step(s) awaiting operator review');
+            });
+
+            // 5. approval_expired
+            conn.on('approval_expired', function (data) {
+                hide('approvalSection');
+                show('approvalExpiredBanner');
+                addTimelineEvent('<strong>Approval expired</strong> - The approval window has timed out');
+            });
+
+            // 6. remediation_started
+            conn.on('remediation_started', function (data) {
+                hide('approvalSection');
+                show('remediationProgressSection');
+                show('remediationSpinner');
+                document.getElementById('stepProgress').innerHTML = '';
+                addTimelineEvent('<strong>Remediation started</strong> - Executing approved remediation plan');
+            });
+
+            // 7. remediation_step
+            conn.on('remediation_step', function (data) {
+                show('remediationProgressSection');
+                var container = document.getElementById('stepProgress');
+                var stepNum = data.step_number || data.step || 0;
+                var stepName = data.action || data.name || data.title || 'Step ' + stepNum;
+                var status = data.status || 'in_progress';
+                var output = data.output || data.result || data.details || '';
+                var elementId = 'step-item-' + stepNum;
+
+                var existing = document.getElementById(elementId);
+
+                var iconContent;
+                if (status === 'completed') {
+                    iconContent = '&#10003;';
+                } else if (status === 'failed') {
+                    iconContent = '&#10007;';
+                } else if (status === 'in_progress') {
+                    iconContent = stepNum;
+                } else {
+                    iconContent = stepNum;
+                }
+
+                var statusLabel;
+                if (status === 'completed') statusLabel = 'Completed';
+                else if (status === 'in_progress') statusLabel = 'In progress...';
+                else if (status === 'failed') statusLabel = 'Failed';
+                else statusLabel = status;
+
+                var html =
+                    '<div class="step-icon ' + escapeHtml(status) + '">' + iconContent + '</div>' +
+                    '<div class="step-details">' +
+                        '<div class="step-name">' + escapeHtml(stepName) + '</div>' +
+                        '<div class="step-status-text">' + escapeHtml(statusLabel) + '</div>' +
+                        (output ? '<div class="step-output">' + escapeHtml(typeof output === 'string' ? output : JSON.stringify(output, null, 2)) + '</div>' : '') +
+                    '</div>';
+
+                if (existing) {
+                    existing.innerHTML = html;
+                    existing.className = 'step-item';
+                } else {
+                    var item = document.createElement('div');
+                    item.className = 'step-item';
+                    item.id = elementId;
+                    item.innerHTML = html;
+                    container.appendChild(item);
+                }
+
+                if (status === 'completed') {
+                    addTimelineEvent('Step ' + stepNum + ' completed: <strong>' + escapeHtml(stepName) + '</strong>');
+                } else if (status === 'in_progress') {
+                    addTimelineEvent('Executing step ' + stepNum + ': <strong>' + escapeHtml(stepName) + '</strong>');
+                } else if (status === 'failed') {
+                    addTimelineEvent('Step ' + stepNum + ' <strong style="color:var(--danger)">failed</strong>: ' + escapeHtml(stepName));
+                }
+            });
+
+            // 8. remediation_rejected
+            conn.on('remediation_rejected', function (data) {
+                hide('approvalSection');
+                show('rejectionBanner');
+                var message = data.message || data.reason || 'Remediation plan was rejected.';
+                document.querySelector('#rejectionBanner .msg-banner').textContent = message;
+                addTimelineEvent('<strong>Remediation rejected</strong> - ' + escapeHtml(message));
+            });
+
+            // 9. incident_resolved
+            conn.on('incident_resolved', function (data) {
+                hide('remediationSpinner');
+                show('resolutionSection');
+
+                var resolution = data.resolution || data.summary || data;
+                var status = resolution.status || 'Resolved';
+                var summary = resolution.summary || resolution.message || 'Incident has been resolved.';
+                var totalTime = resolution.total_time || resolution.duration || 'N/A';
+                var stepsExecuted = resolution.steps_executed || resolution.steps_completed || 'N/A';
+                var resolvedAt = resolution.resolved_at || new Date().toLocaleString();
+
+                document.getElementById('resolutionContent').innerHTML =
+                    '<dt>Status</dt>' +
+                    '<dd><span class="badge badge-low" style="font-size:0.82rem;">' + escapeHtml(status) + '</span></dd>' +
+                    '<dt>Summary</dt>' +
+                    '<dd>' + escapeHtml(summary) + '</dd>' +
+                    '<dt>Steps Executed</dt>' +
+                    '<dd>' + escapeHtml(String(stepsExecuted)) + '</dd>' +
+                    '<dt>Total Duration</dt>' +
+                    '<dd>' + escapeHtml(String(totalTime)) + '</dd>' +
+                    '<dt>Resolved At</dt>' +
+                    '<dd>' + escapeHtml(String(resolvedAt)) + '</dd>';
+
+                addTimelineEvent('<strong>Incident resolved</strong> - ' + escapeHtml(summary));
+
+                // Allow submitting new incidents
+                enableForm();
+                document.getElementById('submitBtn').textContent = 'Submit Incident';
+                document.getElementById('incidentForm').reset();
+                clearSession();
+                instanceId = null;
+
+                // Refresh the incident list
+                loadIncidentList();
+            });
+        }
+
+        // ====================================================================
+        // SignalR Connection Setup
+        // ====================================================================
+
+        function updateConnectionStatus(connected) {
+            var dot = document.getElementById('connectionDot');
+            var label = document.getElementById('connectionLabel');
+            if (connected) {
+                dot.classList.add('connected');
+                label.textContent = 'Connected';
+            } else {
+                dot.classList.remove('connected');
+                label.textContent = 'Disconnected';
+            }
+        }
+
+        async function initSignalR() {
+            updateConnectionStatus(false);
+
+            try {
+                var negotiateResp = await fetch(API_BASE + '/negotiate', {
+                    method: 'POST',
+                    headers: { 'x-user-id': userId }
+                });
+
+                if (!negotiateResp.ok) {
+                    console.error('Negotiate failed:', negotiateResp.status);
+                    addTimelineEvent('<strong>Connection error</strong> - Failed to negotiate SignalR connection (HTTP ' + negotiateResp.status + ')');
+                    scheduleReconnect();
+                    return;
+                }
+
+                var connectionInfo = await negotiateResp.json();
+
+                connection = new signalR.HubConnectionBuilder()
+                    .withUrl(connectionInfo.url, {
+                        accessTokenFactory: function () { return connectionInfo.accessToken; }
+                    })
+                    .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+                    .configureLogging(signalR.LogLevel.Warning)
+                    .build();
+
+                registerSignalRHandlers(connection);
+
+                connection.onclose(function () {
+                    updateConnectionStatus(false);
+                    addTimelineEvent('SignalR connection <strong>closed</strong>');
+                    scheduleReconnect();
+                });
+
+                connection.onreconnecting(function () {
+                    updateConnectionStatus(false);
+                    document.getElementById('connectionLabel').textContent = 'Reconnecting...';
+                });
+
+                connection.onreconnected(function () {
+                    updateConnectionStatus(true);
+                    addTimelineEvent('SignalR <strong>reconnected</strong>');
+                });
+
+                await connection.start();
+                updateConnectionStatus(true);
+                addTimelineEvent('SignalR connection <strong>established</strong>');
+
+            } catch (err) {
+                console.error('SignalR init error:', err);
+                addTimelineEvent('<strong>Connection error</strong> - ' + escapeHtml(err.message));
+                scheduleReconnect();
+            }
+        }
+
+        var reconnectTimeout = null;
+
+        function scheduleReconnect() {
+            if (reconnectTimeout) return;
+            reconnectTimeout = setTimeout(function () {
+                reconnectTimeout = null;
+                initSignalR();
+            }, 5000);
+        }
+
+        // ====================================================================
+        // Initialization
+        // ====================================================================
+
+        async function init() {
+            // Generate or restore userId
+            var session = loadSession();
+            if (session && session.userId) {
+                userId = session.userId;
+            } else {
+                userId = generateUserId();
+            }
+
+            // Start SignalR connection
+            await initSignalR();
+
+            // Load incident list
+            await loadIncidentList();
+
+            // Restore session if there is one
+            if (session && session.instanceId) {
+                await restoreSession(session);
+            }
+        }
+
+        // Start the application
+        init();
+    })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+###############################################################################
+# AI Incident Responder - REST API Test File
+#
+# Use with the VS Code REST Client extension (humao.rest-client).
+# Start the function app first: func start
+#
+# Flow:
+#   1. Report an incident         → starts the orchestrator
+#   2. Check status               → poll until awaiting_approval
+#   3. Approve or reject           → resumes the orchestrator
+#   4. Check status again          → poll until resolved
+#   5. List all incidents          → browse history
+###############################################################################
+
+@baseUrl = http://localhost:7071/api
+@userId = test-user-001
+
+
+###############################################################################
+# 1. REPORT INCIDENT — Start a new incident response orchestration
+###############################################################################
+
+# @name reportIncident
+POST {{baseUrl}}/incident/report
+Content-Type: application/json
+x-user-id: {{userId}}
+
+{
+    "user_id": "{{userId}}",
+    "title": "API latency spike in payment service",
+    "description": "P99 latency increased from 200ms to 5s in the last 15 minutes. Error rate jumped from 0.1% to 12%. Downstream checkout flow is severely impacted. CloudWatch alarms firing for PaymentAPI-Latency-P99 and PaymentAPI-ErrorRate.",
+    "severity": "critical",
+    "affected_service": "payment-api"
+}
+
+###
+
+###############################################################################
+# Save the instance_id from the response above
+###############################################################################
+
+@instanceId = {{reportIncident.response.body.instance_id}}
+
+
+###############################################################################
+# 2. GET INCIDENT STATUS — Poll orchestration state
+###############################################################################
+
+# @name getStatus
+GET {{baseUrl}}/incident/{{instanceId}}/status
+
+###
+
+
+###############################################################################
+# 3a. APPROVE REMEDIATION — Resume the orchestrator with approval
+###############################################################################
+
+POST {{baseUrl}}/incident/{{instanceId}}/decide
+Content-Type: application/json
+
+{
+    "decision": "approve",
+    "notes": "Approved by on-call SRE. Proceed with remediation steps."
+}
+
+###
+
+
+###############################################################################
+# 3b. REJECT REMEDIATION — (alternative) Reject the plan
+###############################################################################
+
+# POST {{baseUrl}}/incident/{{instanceId}}/decide
+# Content-Type: application/json
+#
+# {
+#     "decision": "reject",
+#     "notes": "Plan is too risky. Need to involve the database team first."
+# }
+
+###
+
+
+###############################################################################
+# 4. CHECK STATUS AFTER DECISION — Poll until resolved/rejected
+###############################################################################
+
+GET {{baseUrl}}/incident/{{instanceId}}/status
+
+###
+
+
+###############################################################################
+# 5. LIST ALL INCIDENTS — Browse all orchestration instances
+###############################################################################
+
+GET {{baseUrl}}/incidents
+
+###
+
+
+###############################################################################
+# 6. OPEN THE UI — Serve the frontend
+###############################################################################
+
+GET {{baseUrl}}/index
+
+###
+
+
+###############################################################################
+# 7. SIGNALR NEGOTIATE — Get SignalR connection info (used by the UI)
+###############################################################################
+
+POST {{baseUrl}}/negotiate
+Content-Type: application/json
+x-user-id: {{userId}}
+
+###
+
+
+###############################################################################
+# === SCENARIO: Medium-severity database incident ===
+###############################################################################
+
+# @name reportDbIncident
+POST {{baseUrl}}/incident/report
+Content-Type: application/json
+x-user-id: {{userId}}
+
+{
+    "user_id": "{{userId}}",
+    "title": "Connection pool exhaustion on orders-db",
+    "description": "Active connection count on orders-db reached 95% of max pool size (190/200). Slow query log shows multiple queries exceeding 30s. Application logs report 'connection acquisition timeout' errors. Replica lag is at 45 seconds.",
+    "severity": "high",
+    "affected_service": "orders-db"
+}
+
+###
+
+@dbInstanceId = {{reportDbIncident.response.body.instance_id}}
+
+GET {{baseUrl}}/incident/{{dbInstanceId}}/status
+
+###
+
+
+###############################################################################
+# === SCENARIO: Low-severity monitoring alert ===
+###############################################################################
+
+# @name reportMonitorIncident
+POST {{baseUrl}}/incident/report
+Content-Type: application/json
+x-user-id: {{userId}}
+
+{
+    "user_id": "{{userId}}",
+    "title": "Disk usage warning on log-aggregator node",
+    "description": "Disk usage on log-aggregator-03 has reached 82%. Growth rate suggests it will hit 90% within 48 hours. No immediate impact on log ingestion pipeline.",
+    "severity": "low",
+    "affected_service": "log-aggregator"
+}
+
+###
+
+@monitorInstanceId = {{reportMonitorIncident.response.body.instance_id}}
+
+GET {{baseUrl}}/incident/{{monitorInstanceId}}/status
+
+###

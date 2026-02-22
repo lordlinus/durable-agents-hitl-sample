@@ -1,0 +1,7 @@
+azure-functions
+azure-functions-durable
+agent-framework-core
+agent-framework-azurefunctions
+agent-framework-durabletask
+azure-identity
+python-dotenv
